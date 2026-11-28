@@ -37,7 +37,7 @@ Percentages show remaining usage and refresh every two minutes.
 | Provider | Requires |
 | --- | --- |
 | Codex | Installed and signed-in Codex |
-| Gemini | Running and signed-in Antigravity |
+| Gemini | Signed-in Antigravity CLI (`agy`), or running and signed-in Antigravity |
 | Claude | Signed-in Claude Desktop |
 
 A dash means usage is unavailable. Gray values may be cached; hover for details.

@@ -38,7 +38,7 @@ The widget is an independent window, never owned or parented to Explorer. A one-
 ## Sources
 
 - Codex: account rate limits from the local app-server.
-- Gemini: Antigravity quota summary, including its independent Claude/GPT pool in the tooltip.
+- Gemini: Antigravity quota summary, including its independent Claude/GPT pool in the tooltip. The Antigravity CLI sign-in in Windows Credential Manager (`gemini:antigravity`) is used first and Google's Cloud Code service is asked directly, so nothing has to be running; when the token is about to expire, the widget runs `agy models` (no quota used) so the CLI refreshes it. The running Antigravity app's language server is the fallback. When Google reports no Gemini pool, the lowest other weekly pool is shown, never a five-hour one.
 - Claude: local Desktop session and history. Cookie locks, encryption changes or provider web protection can prevent live retrieval. Cached readings retain their original capture time.
 
 Claude data discovery is automatic, including modern Claude-Data profiles. There is no manual profile override. Do not attach authentication files to issues.

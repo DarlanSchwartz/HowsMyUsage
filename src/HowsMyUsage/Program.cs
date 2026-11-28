@@ -89,6 +89,15 @@ static class Program
             """);
         if (Providers.ParseAntigravity(sessionQuota.RootElement).Remaining != null)
             throw new Exception("Antigravity session must not replace a missing weekly quota");
+        using var thirdPartyOnly = JsonDocument.Parse("""
+            {"groups":[{"displayName":"Claude and GPT models","buckets":[
+                {"bucketId":"3p-weekly","window":"weekly","remainingFraction":0.39},
+                {"bucketId":"3p-5h","window":"5h","remainingFraction":0.1}
+            ]}]}
+            """);
+        var thirdParty = Providers.ParseAntigravity(thirdPartyOnly.RootElement);
+        if (thirdParty.Remaining != 39 || thirdParty.Error != null || thirdParty.Quotas.Count != 2)
+            throw new Exception("Without a Gemini pool, Antigravity must show the other weekly pool, never a five-hour one");
         using var claudeFixture = JsonDocument.Parse("{\"five_hour\":{\"utilization\":20},\"seven_day\":{\"utilization\":65},\"extra_usage\":{\"utilization\":99}}");
         var claudeParsed = ClaudeUsageService.Parse(claudeFixture.RootElement);
         if (claudeParsed.Quotas.Count != 2 || claudeParsed.Remaining != 35) throw new Exception("Claude indicator must remain weekly while retaining session details");

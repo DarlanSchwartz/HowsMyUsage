@@ -79,6 +79,17 @@ static class Providers
 
     public static async Task<Snapshot> Antigravity(CancellationToken token)
     {
+        // The Antigravity CLI sign-in works without any app running; the Antigravity app is the fallback.
+        Snapshot? cli = null;
+        try { cli = await AntigravityCli.Read(token); }
+        catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException) { token.ThrowIfCancellationRequested(); }
+        if (cli is { Quotas.Count: > 0 }) return cli;
+        return await AntigravityApp(token) is { Quotas.Count: > 0 } app ? app
+            : cli ?? new([], "Sign in to the Antigravity CLI (agy) or open Antigravity.");
+    }
+
+    static async Task<Snapshot> AntigravityApp(CancellationToken token)
+    {
         // Discover only Antigravity language servers. CSRF tokens stay in memory.
         const string script = "@((Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*language_server*' -and ($_.ExecutablePath -match 'antigravity' -or $_.CommandLine -match 'antigravity') }) | ForEach-Object { $p=$_; $ports=@(Get-NetTCPConnection -State Listen -OwningProcess $p.ProcessId -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort -Unique); [pscustomobject]@{args=$p.CommandLine;ports=$ports} }) | ConvertTo-Json -Depth 4 -Compress";
         using var discovery = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script)))
@@ -150,7 +161,10 @@ static class Providers
                 quotas.Add(new($"{pool} \u00b7 {period}", fraction * 100, reset, pool == "Gemini" && weekly));
             }
         }
+        // Without a Gemini pool (Google currently omits it for some plans), the lowest other weekly pool is shown.
+        if (!quotas.Any(q => q.IncludeInSummary))
+            quotas = quotas.Select(q => q.Name.EndsWith("· Weekly") ? q with { IncludeInSummary = true } : q).ToList();
         return new(quotas, quotas.Any(q => q.IncludeInSummary) ? null :
-            "Gemini weekly quota unavailable. Five-hour limits are not used as a substitute.");
+            "Antigravity weekly quota unavailable. Five-hour limits are not used as a substitute.");
     }
 }
