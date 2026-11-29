@@ -14,7 +14,8 @@ namespace Usage;
 static class AntigravityCli
 {
     const string CredentialTarget = "gemini:antigravity";
-    const string Service = "https://cloudcode-pa.googleapis.com/v1internal:";
+    // The host the CLI itself uses. The plain cloudcode-pa host reports a separate pool that CLI usage never touches.
+    const string Service = "https://daily-cloudcode-pa.googleapis.com/v1internal:";
     const string ClientName = "antigravity/1.5.19 windows/amd64";
     static readonly TimeSpan RefreshMargin = TimeSpan.FromMinutes(3);
 
@@ -47,9 +48,46 @@ static class AntigravityCli
         if (project == null) return new([], "Antigravity account has no Gemini project yet. Run agy once.");
 
         using var summary = await client.PostAsJsonAsync(Service + "retrieveUserQuotaSummary", new { project }, token);
-        if (!summary.IsSuccessStatusCode) return new([], "Antigravity quota unavailable. Try refreshing.");
-        using var body = JsonDocument.Parse(await summary.Content.ReadAsStringAsync(token));
-        return Providers.ParseAntigravity(body.RootElement);
+        using var models = await client.PostAsJsonAsync(Service + "fetchAvailableModels", new { project }, token);
+        if (!summary.IsSuccessStatusCode && !models.IsSuccessStatusCode) return new([], "Antigravity quota unavailable. Try refreshing.");
+        using var summaryBody = summary.IsSuccessStatusCode ? JsonDocument.Parse(await summary.Content.ReadAsStringAsync(token)) : null;
+        using var modelsBody = models.IsSuccessStatusCode ? JsonDocument.Parse(await models.Content.ReadAsStringAsync(token)) : null;
+        return Combine(summaryBody?.RootElement, modelsBody?.RootElement);
+    }
+
+    /// <summary>
+    /// Gemini models report their shared pool only per model (fetchAvailableModels); the summary carries the weekly
+    /// pools (Claude/GPT, and Gemini on plans that have one). A Gemini weekly pool wins; otherwise the Gemini model pool.
+    /// </summary>
+    public static Snapshot Combine(JsonElement? summary, JsonElement? models)
+    {
+        var fromSummary = summary is { } s ? Providers.ParseAntigravity(s) : new([], "Antigravity quota summary unavailable.");
+        var gemini = models is { } m ? GeminiModels(m) : null;
+        if (gemini == null || fromSummary.Quotas.Any(q => q.IncludeInSummary && q.Name.StartsWith("Gemini"))) return fromSummary;
+        List<Quota> quotas = [gemini, .. fromSummary.Quotas.Select(q => q with { IncludeInSummary = false })];
+        return new(quotas);
+    }
+
+    /// <summary>The lowest remaining fraction among Google Gemini models, with the earliest reset; null when none report quota.</summary>
+    public static Quota? GeminiModels(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Object)
+            return null;
+        double? lowest = null;
+        DateTimeOffset? reset = null;
+        foreach (var model in models.EnumerateObject())
+        {
+            var value = model.Value;
+            if (value.ValueKind != JsonValueKind.Object ||
+                !value.TryGetProperty("apiProvider", out var provider) || provider.GetString() != "API_PROVIDER_GOOGLE_GEMINI" ||
+                !value.TryGetProperty("quotaInfo", out var info) || info.ValueKind != JsonValueKind.Object ||
+                !info.TryGetProperty("remainingFraction", out var fraction) || !fraction.TryGetDouble(out var f) ||
+                !double.IsFinite(f) || f < 0 || f > 1) continue;
+            lowest = lowest is { } l ? Math.Min(l, f) : f;
+            if (info.TryGetProperty("resetTime", out var r) && r.ValueKind == JsonValueKind.String &&
+                DateTimeOffset.TryParse(r.GetString(), out var time) && (reset == null || time < reset)) reset = time;
+        }
+        return lowest is { } min ? new("Gemini · Models", min * 100, reset) : null;
     }
 
     static string? Project(JsonElement root)

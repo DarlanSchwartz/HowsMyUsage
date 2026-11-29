@@ -98,6 +98,20 @@ static class Program
         var thirdParty = Providers.ParseAntigravity(thirdPartyOnly.RootElement);
         if (thirdParty.Remaining != 39 || thirdParty.Error != null || thirdParty.Quotas.Count != 2)
             throw new Exception("Without a Gemini pool, Antigravity must show the other weekly pool, never a five-hour one");
+        using var cliModels = JsonDocument.Parse("""
+            {"models":{
+                "gemini-4-neon":{"apiProvider":"API_PROVIDER_GOOGLE_GEMINI","quotaInfo":{"remainingFraction":0.25,"resetTime":"2026-11-29T05:49:46Z"}},
+                "gemini-3-flash":{"apiProvider":"API_PROVIDER_GOOGLE_GEMINI","quotaInfo":{"remainingFraction":0.4,"resetTime":"2026-11-29T06:00:00Z"}},
+                "claude-opus":{"apiProvider":"API_PROVIDER_ANTHROPIC_VERTEX","quotaInfo":{"remainingFraction":0.01}},
+                "tab_preview":{"quotaInfo":{"remainingFraction":0}}
+            }}
+            """);
+        var cli = AntigravityCli.Combine(thirdPartyOnly.RootElement, cliModels.RootElement);
+        if (cli.Remaining != 25 || cli.Error != null || cli.Quotas.Count != 3 ||
+            cli.Quotas.Single(q => q.IncludeInSummary).Reset != DateTimeOffset.Parse("2026-11-29T05:49:46Z"))
+            throw new Exception("Antigravity CLI must show the Gemini model pool and keep Claude/GPT pools as details");
+        if (AntigravityCli.Combine(gemini.RootElement, cliModels.RootElement).Remaining != 97)
+            throw new Exception("A Gemini weekly pool from the summary must win over the per-model pool");
         using var claudeFixture = JsonDocument.Parse("{\"five_hour\":{\"utilization\":20},\"seven_day\":{\"utilization\":65},\"extra_usage\":{\"utilization\":99}}");
         var claudeParsed = ClaudeUsageService.Parse(claudeFixture.RootElement);
         if (claudeParsed.Quotas.Count != 2 || claudeParsed.Remaining != 35) throw new Exception("Claude indicator must remain weekly while retaining session details");
