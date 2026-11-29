@@ -112,6 +112,21 @@ static class Program
             throw new Exception("Antigravity CLI must show the Gemini model pool and keep Claude/GPT pools as details");
         if (AntigravityCli.Combine(gemini.RootElement, cliModels.RootElement).Remaining != 97)
             throw new Exception("A Gemini weekly pool from the summary must win over the per-model pool");
+        using var aicode = JsonDocument.Parse("""
+            {"buckets":[{"remainingFraction":1,"model":{"modelId":"gemini-3.8-flash"}}],
+             "quotaSummary":{"groups":[
+                {"displayName":"Gemini Models","buckets":[
+                    {"bucketId":"gemini-weekly","refreshWindowLabel":"weekly","remainingFraction":0.8,"resetTime":"2026-12-06T05:07:39Z"},
+                    {"bucketId":"gemini-5h","refreshWindowLabel":"5h","remainingFraction":0.3,"resetTime":"2026-11-29T10:07:39Z"}]},
+                {"displayName":"Claude and GPT models","buckets":[
+                    {"bucketId":"3p-weekly","refreshWindowLabel":"weekly","remainingFraction":0.6041828,"resetTime":"2026-12-06T04:59:10Z"},
+                    {"bucketId":"3p-5h","refreshWindowLabel":"5h","remainingFraction":0.20836553,"resetTime":"2026-11-29T09:59:10Z"}]}]}}
+            """);
+        var status = Providers.ParseAntigravity(aicode.RootElement);
+        if (status.Remaining != 80 || status.Quotas.Count != 4 || status.Error != null ||
+            !status.Quotas.Any(q => q.Name == "Claude / GPT · Weekly" && Math.Round(q.Remaining) == 60 && !q.IncludeInSummary) ||
+            !status.Quotas.Any(q => q.Name == "Gemini · 5-hour" && Math.Round(q.Remaining) == 30 && !q.IncludeInSummary))
+            throw new Exception("AICode quota status must show Gemini weekly and keep both pools' weekly and 5-hour limits in details");
         using var claudeFixture = JsonDocument.Parse("{\"five_hour\":{\"utilization\":20},\"seven_day\":{\"utilization\":65},\"extra_usage\":{\"utilization\":99}}");
         var claudeParsed = ClaudeUsageService.Parse(claudeFixture.RootElement);
         if (claudeParsed.Quotas.Count != 2 || claudeParsed.Remaining != 35) throw new Exception("Claude indicator must remain weekly while retaining session details");

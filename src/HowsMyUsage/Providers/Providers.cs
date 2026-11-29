@@ -134,6 +134,8 @@ static class Providers
         List<Quota> quotas = [];
         if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("response", out var response))
             root = response;
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("quotaSummary", out var summary))
+            root = summary;
         if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("groups", out var groups) && groups.ValueKind == JsonValueKind.Array)
         foreach (var group in groups.EnumerateArray())
         {
@@ -142,7 +144,8 @@ static class Providers
             {
                 if (bucket.ValueKind != JsonValueKind.Object ||
                     !bucket.TryGetProperty("bucketId", out var id) || id.ValueKind != JsonValueKind.String ||
-                    !bucket.TryGetProperty("window", out var window) || window.ValueKind != JsonValueKind.String ||
+                    !(bucket.TryGetProperty("window", out var window) || bucket.TryGetProperty("refreshWindowLabel", out window)) ||
+                    window.ValueKind != JsonValueKind.String ||
                     !bucket.TryGetProperty("remainingFraction", out var value) || value.ValueKind != JsonValueKind.Number ||
                     !value.TryGetDouble(out var fraction) || !double.IsFinite(fraction) || fraction < 0 || fraction > 1) continue;
                 string? pool = id.GetString() switch

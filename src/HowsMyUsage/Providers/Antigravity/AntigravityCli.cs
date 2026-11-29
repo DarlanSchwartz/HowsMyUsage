@@ -16,7 +16,8 @@ static class AntigravityCli
     const string CredentialTarget = "gemini:antigravity";
     // The host the CLI itself uses. The plain cloudcode-pa host reports a separate pool that CLI usage never touches.
     const string Service = "https://daily-cloudcode-pa.googleapis.com/v1internal:";
-    const string ClientName = "antigravity/1.5.19 windows/amd64";
+    const string QuotaStatus = "https://aicode.googleapis.com/v1alpha:fetchQuotaStatus";
+    const string ClientName = "antigravity/1.5.20 windows/amd64";
     static readonly TimeSpan RefreshMargin = TimeSpan.FromMinutes(3);
 
     /// <summary>Returns null when the CLI is not signed in on this PC, so the caller can try the Antigravity app.</summary>
@@ -38,6 +39,20 @@ static class AntigravityCli
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.Value.AccessToken);
         client.DefaultRequestHeaders.UserAgent.ParseAdd(ClientName);
 
+        // Consumer accounts are routed to AICode, which holds the weekly and 5-hour pools for Gemini and Claude/GPT.
+        using (var status = await client.GetAsync(QuotaStatus, token))
+        {
+            if (status.StatusCode is HttpStatusCode.Unauthorized)
+                return new([], "Antigravity CLI sign-in was rejected. Run agy and sign in again.");
+            if (status.IsSuccessStatusCode)
+            {
+                using var body = JsonDocument.Parse(await status.Content.ReadAsStringAsync(token));
+                var snapshot = Providers.ParseAntigravity(body.RootElement);
+                if (snapshot.Quotas.Count > 0) return snapshot;
+            }
+        }
+
+        // Fallback: the Cloud Code host the CLI also talks to (per-model Gemini pool, Claude/GPT summary).
         using var load = await client.PostAsJsonAsync(Service + "loadCodeAssist",
             new { metadata = new { ideType = "ANTIGRAVITY", platform = "WINDOWS_AMD64", pluginType = "GEMINI" } }, token);
         if (load.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
